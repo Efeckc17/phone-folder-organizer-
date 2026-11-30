@@ -1,44 +1,24 @@
 # toxi Launcher
 
-Minimalist Android home launcher that automatically groups installed applications into categorized squircle folders. Built with Kotlin and Jetpack Compose.
+Minimalist Android home launcher built with Kotlin and Jetpack Compose. It scans installed launchable packages, groups them into fixed functional folders, and stores user overrides locally.
 
 ## Features
 
-- **Automatic Categorization:** Scans launchable packages and sorts them into 10 fixed categories:
-  - AI
-  - Social & Comm
-  - Browsers
-  - Finance
-  - Dev & Git
-  - Media
-  - Shopping & Travel
-  - Gov & Health
-  - Games
-  - System & Tools
-- **Persistent Manual Overrides:** Long-press any app icon to move it to a different folder or open Android app info. Folder assignments are written synchronously to `SharedPreferences` (`commit()`).
-- **Customizable 4-Slot Bottom Dock:** Long-press any of the four dock slots (or use the app long-press menu) to assign pinned applications.
-- **Instant Filtering:** Top search bar filters across application labels and category names in real time.
-- **Automatic Package Sync:** Listens to `PACKAGE_ADDED`, `PACKAGE_REMOVED`, `PACKAGE_REPLACED`, and `PACKAGE_CHANGED` broadcasts alongside `ON_RESUME` lifecycle events to update the app list without manual refresh buttons.
-- **Bilingual Interface:** Supports Turkish and English (`TR` / `EN` toggle in the header, defaulting to system locale).
-- **Display & Rendering:** Requests the highest supported display refresh rate (`preferredDisplayModeId`) and renders a VSYNC-synced dual-wave canvas background.
+- **Automatic Categorization**: Organizes installed applications into 10 categories (`AI`, `Social & Comm`, `Browsers`, `Finance`, `Dev & Git`, `Media`, `Shopping & Travel`, `Gov & Health`, `Games`, `System & Tools`) using package-name and label rules with `ApplicationInfo.category` fallbacks.
+- **Persistent Manual Overrides**: Long-press any app icon to move it to a different folder or open system app details. Assignments are written synchronously to `SharedPreferences`.
+- **Customizable 4-Slot Dock**: Pin up to four preferred apps in the bottom dock by long-pressing a slot or assigning an app from its action menu.
+- **Live Search**: Filter installed apps by label or category name directly from the home screen.
+- **Automatic Package Sync**: Listens to `PACKAGE_ADDED`, `PACKAGE_REMOVED`, `PACKAGE_REPLACED`, and `PACKAGE_CHANGED` broadcasts as well as `ON_RESUME` lifecycle events to update the app list without manual refresh controls.
+- **Display & UI**: Requests the highest supported display refresh rate (`preferredDisplayModeId`), renders a VSYNC-synced dual-wave canvas backdrop, and supports instant Turkish (`TR`) and English (`EN`) UI switching.
 
 ## Tech Stack
 
-- Kotlin 2.0.21
-- Jetpack Compose (Material3, Foundation)
+- Kotlin / Jetpack Compose
 - Android SDK 35 (`minSdk 26`, `targetSdk 35`)
 - Gradle 8.10.2
+- GitHub Actions CI for signed release APK builds
 
-## Build & Release
-
-Signed release APKs are built via GitHub Actions (`.github/workflows/build.yml`) when a version tag matching `v*` is pushed:
-
-```bash
-git tag v0.4.0
-git push origin v0.4.0
-```
-
-To build locally:
+## Build
 
 ```bash
 gradle :app:assembleRelease
