@@ -17,19 +17,24 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Surface
@@ -44,19 +49,36 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-private val BgBlack = Color(0xFF09090B)
-private val SurfaceCard = Color(0xFF111114)
-private val BorderHairline = Color(0xFF222227)
-private val TextPrimary = Color(0xFFF4F4F5)
-private val TextMuted = Color(0xFF71717A)
-private val AccentSilver = Color(0xFFE4E4E7)
+// Custom One UI Dark Palette (AMOLED black + soft squircle surfaces)
+private val OneUiBg = Color(0xFF000000)
+private val OneUiCard = Color(0xFF17171A)
+private val OneUiCardElevated = Color(0xFF222227)
+private val OneUiStroke = Color(0xFF2B2B31)
+private val OneUiText = Color(0xFFF5F5F7)
+private val OneUiSubtext = Color(0xFF8E8E93)
+private val OneUiAccent = Color(0xFF3E8BFF)
+
+val FOLDER_ORDER = listOf(
+    "AI",
+    "Social & Comm",
+    "Browsers",
+    "Finance",
+    "Dev & Git",
+    "Media",
+    "Shopping & Travel",
+    "Gov & Health",
+    "Games",
+    "System & Tools"
+)
 
 data class AppEntry(
     val label: String,
@@ -70,173 +92,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            BackHandler(enabled = true) {}
             Surface(
                 modifier = Modifier.fillMaxSize(),
-                color = BgBlack
+                color = OneUiBg
             ) {
-                LauncherHome()
-            }
-        }
-    }
-}
-
-@Composable
-fun LauncherHome() {
-    val context = LocalContext.current
-    var query by remember { mutableStateOf("") }
-    var reloadKey by remember { mutableIntStateOf(0) }
-
-    val apps = remember(reloadKey) { scanAndOrganizeApps(context) }
-
-    val visibleApps = remember(apps, query) {
-        if (query.isBlank()) apps
-        else apps.filter {
-            it.label.contains(query, ignoreCase = true) ||
-                it.folder.contains(query, ignoreCase = true)
-        }
-    }
-
-    val folders = remember(visibleApps) {
-        val priority = listOf(
-            "Communication",
-            "Dev & Tools",
-            "Finance",
-            "Media",
-            "Shopping",
-            "Navigation",
-            "Games",
-            "System & Other"
-        )
-        visibleApps
-            .groupBy { it.folder }
-            .toList()
-            .sortedBy { (name, _) ->
-                val idx = priority.indexOf(name)
-                if (idx == -1) 99 else idx
-            }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp)
-    ) {
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column {
-                Text(
-                    text = "APPS",
-                    color = TextPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.5.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "${apps.size} installed / ${folders.size} folders",
-                    color = TextMuted,
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(SurfaceCard)
-                    .border(1.dp, BorderHairline, RoundedCornerShape(8.dp))
-                    .clickable { reloadKey++ }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    text = "RESCAN",
-                    color = AccentSilver,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFamily = FontFamily.Monospace
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Search input
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(SurfaceCard)
-                .border(1.dp, BorderHairline, RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = ">",
-                color = TextMuted,
-                fontSize = 14.sp,
-                fontFamily = FontFamily.Monospace
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Box(modifier = Modifier.weight(1f)) {
-                if (query.isEmpty()) {
-                    Text(
-                        text = "Filter apps or folders...",
-                        color = TextMuted,
-                        fontSize = 14.sp
-                    )
-                }
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        color = TextPrimary,
-                        fontSize = 14.sp
-                    ),
-                    cursorBrush = SolidColor(AccentSilver),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            if (query.isNotEmpty()) {
-                Text(
-                    text = "CLEAR",
-                    color = TextMuted,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier
-                        .clickable { query = "" }
-                        .padding(start = 8.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Folder list
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = 28.dp)
-        ) {
-            items(folders, key = { it.first }) { (folderName, itemsInFolder) ->
-                FolderSection(
-                    title = folderName,
-                    apps = itemsInFolder,
-                    forceOpen = query.isNotBlank(),
-                    onLaunch = { pkg -> openApp(context, pkg) },
-                    onAppInfo = { pkg -> openAppDetails(context, pkg) }
-                )
+                OneUiLauncherScreen()
             }
         }
     }
@@ -244,106 +104,553 @@ fun LauncherHome() {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FolderSection(
-    title: String,
-    apps: List<AppEntry>,
-    forceOpen: Boolean,
-    onLaunch: (String) -> Unit,
-    onAppInfo: (String) -> Unit
-) {
-    var expanded by remember { mutableStateOf(true) }
-    val isOpen = if (forceOpen) true else expanded
+fun OneUiLauncherScreen() {
+    val context = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    var reloadKey by remember { mutableIntStateOf(0) }
+    var openedFolder by remember { mutableStateOf<String?>(null) }
+    var actionTargetApp by remember { mutableStateOf<AppEntry?>(null) }
+    var showMoveDialogFor by remember { mutableStateOf<AppEntry?>(null) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(SurfaceCard)
-            .border(1.dp, BorderHairline, RoundedCornerShape(12.dp))
-            .padding(12.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { expanded = !expanded }
-                .padding(bottom = if (isOpen) 12.dp else 0.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = title.uppercase(),
-                    color = TextPrimary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "[${apps.size}]",
-                    color = TextMuted,
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace
-                )
+    BackHandler(enabled = openedFolder != null || query.isNotEmpty() || actionTargetApp != null || showMoveDialogFor != null) {
+        when {
+            showMoveDialogFor != null -> showMoveDialogFor = null
+            actionTargetApp != null -> actionTargetApp = null
+            openedFolder != null -> openedFolder = null
+            query.isNotEmpty() -> query = ""
+        }
+    }
+
+    val apps = remember(reloadKey) { scanAndOrganizeApps(context) }
+
+    val foldersMap = remember(apps) {
+        val grouped = apps.groupBy { it.folder }
+        FOLDER_ORDER.mapNotNull { name ->
+            grouped[name]?.let { name to it }
+        }
+    }
+
+    val dockApps = remember(apps) {
+        val preferredKeywords = listOf("dialer", "phone", "telefon", "whatsapp", "chrome", "camera", "kamera")
+        val picked = mutableListOf<AppEntry>()
+        for (kw in preferredKeywords) {
+            if (picked.size >= 4) break
+            val match = apps.firstOrNull { app ->
+                app !in picked && (app.packageName.lowercase().contains(kw) || app.label.lowercase() == kw)
             }
-            Text(
-                text = if (isOpen) "-" else "+",
-                color = TextMuted,
-                fontSize = 16.sp,
-                fontFamily = FontFamily.Monospace
-            )
+            if (match != null) picked.add(match)
+        }
+        if (picked.size < 4) {
+            apps.filter { it !in picked }.take(4 - picked.size).forEach { picked.add(it) }
+        }
+        picked
+    }
+
+    val searchResults = remember(apps, query) {
+        if (query.isBlank()) emptyList()
+        else apps.filter {
+            it.label.contains(query, ignoreCase = true) ||
+                it.folder.contains(query, ignoreCase = true)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(OneUiBg)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp)
+        ) {
+            // One UI Reachability Header (top viewing area)
+            Spacer(modifier = Modifier.height(22.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Column {
+                    val timeText = remember { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()) }
+                    val dateText = remember { SimpleDateFormat("EEE, d MMM", Locale.ENGLISH).format(Date()) }
+                    Text(
+                        text = timeText,
+                        color = OneUiText,
+                        fontSize = 38.sp,
+                        fontWeight = FontWeight.Light,
+                        letterSpacing = (-1).sp
+                    )
+                    Text(
+                        text = "$dateText  •  ${apps.size} apps",
+                        color = OneUiSubtext,
+                        fontSize = 13.sp
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(OneUiCard)
+                        .border(1.dp, OneUiStroke, CircleShape)
+                        .clickable { reloadKey++ }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = "Refresh",
+                        color = OneUiText,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // One UI Pill Search Bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(OneUiCard)
+                    .border(1.dp, OneUiStroke, RoundedCornerShape(24.dp))
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = "Search apps or categories...",
+                            color = OneUiSubtext,
+                            fontSize = 15.sp
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = OneUiText, fontSize = 15.sp),
+                        cursorBrush = SolidColor(OneUiAccent),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    Text(
+                        text = "Clear",
+                        color = OneUiAccent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .clickable { query = "" }
+                            .padding(start = 10.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Main Area: Either Search Grid or One UI 2-Column Folder Grid
+            if (query.isNotBlank()) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp)
+                ) {
+                    items(searchResults, key = { it.packageName }) { app ->
+                        AppIconTile(
+                            app = app,
+                            onClick = { openApp(context, app.packageName) },
+                            onLongClick = { actionTargetApp = app }
+                        )
+                    }
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(bottom = 14.dp)
+                ) {
+                    items(foldersMap, key = { it.first }) { (folderName, folderApps) ->
+                        OneUiFolderCard(
+                            title = folderName,
+                            apps = folderApps,
+                            onOpenFolder = { openedFolder = folderName },
+                            onQuickLaunch = { pkg -> openApp(context, pkg) }
+                        )
+                    }
+                }
+            }
+
+            // One UI Bottom Dock (4 Favorite Apps)
+            if (dockApps.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(OneUiCard)
+                        .border(1.dp, OneUiStroke, RoundedCornerShape(28.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceAround,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    dockApps.forEach { app ->
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .combinedClickable(
+                                    onClick = { openApp(context, app.packageName) },
+                                    onLongClick = { actionTargetApp = app }
+                                )
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Image(
+                                bitmap = app.icon,
+                                contentDescription = app.label,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                            )
+                        }
+                    }
+                }
+            }
         }
 
+        // Expanded One UI Full-Screen Folder Overlay
+        val currentFolderApps = openedFolder?.let { name -> foldersMap.firstOrNull { it.first == name }?.second }
         AnimatedVisibility(
-            visible = isOpen,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut()
+            visible = openedFolder != null && currentFolderApps != null,
+            enter = fadeIn() + scaleIn(initialScale = 0.94f),
+            exit = fadeOut() + scaleOut(targetScale = 0.94f)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                apps.chunked(4).forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            if (openedFolder != null && currentFolderApps != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.88f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { openedFolder = null }
+                        .padding(horizontal = 20.dp, vertical = 36.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.78f)
+                            .clip(RoundedCornerShape(32.dp))
+                            .background(OneUiCard)
+                            .border(1.dp, OneUiStroke, RoundedCornerShape(32.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {}
+                            .padding(22.dp)
                     ) {
-                        row.forEach { app ->
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .combinedClickable(
-                                        onClick = { onLaunch(app.packageName) },
-                                        onLongClick = { onAppInfo(app.packageName) }
-                                    )
-                                    .padding(vertical = 4.dp, horizontal = 2.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Image(
-                                    bitmap = app.icon,
-                                    contentDescription = app.label,
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
                                 Text(
-                                    text = app.label,
-                                    color = AccentSilver,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center
+                                    text = openedFolder!!,
+                                    color = OneUiText,
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "${currentFolderApps.size} apps  •  Hold icon to move",
+                                    color = OneUiSubtext,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(OneUiCardElevated)
+                                    .clickable { openedFolder = null }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp)
+                            ) {
+                                Text(text = "Close", color = OneUiText, fontSize = 12.sp)
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(20.dp))
+
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(4),
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(currentFolderApps, key = { it.packageName }) { app ->
+                                AppIconTile(
+                                    app = app,
+                                    onClick = {
+                                        openedFolder = null
+                                        openApp(context, app.packageName)
+                                    },
+                                    onLongClick = { actionTargetApp = app }
                                 )
                             }
                         }
-                        repeat(4 - row.size) {
-                            Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        // Long-press App Action Sheet (Move Folder / App Info)
+        actionTargetApp?.let { target ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.78f))
+                    .clickable { actionTargetApp = null },
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(OneUiCardElevated)
+                        .border(1.dp, OneUiStroke, RoundedCornerShape(28.dp))
+                        .padding(20.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            bitmap = target.icon,
+                            contentDescription = target.label,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(text = target.label, color = OneUiText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            Text(text = "Current: ${target.folder}", color = OneUiSubtext, fontSize = 12.sp)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    ActionRowButton(text = "Move to another folder") {
+                        actionTargetApp = null
+                        showMoveDialogFor = target
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    ActionRowButton(text = "App info & permissions") {
+                        actionTargetApp = null
+                        openAppDetails(context, target.packageName)
+                    }
+                }
+            }
+        }
+
+        // Folder Picker Dialog
+        showMoveDialogFor?.let { target ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.82f))
+                    .clickable { showMoveDialogFor = null },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(OneUiCardElevated)
+                        .border(1.dp, OneUiStroke, RoundedCornerShape(28.dp))
+                        .padding(20.dp)
+                ) {
+                    Text(
+                        text = "Move \"${target.label}\" to",
+                        color = OneUiText,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(FOLDER_ORDER) { folderOption ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (folderOption == target.folder) OneUiAccent.copy(alpha = 0.2f) else OneUiCard)
+                                    .clickable {
+                                        saveCustomFolderOverride(context, target.packageName, folderOption)
+                                        showMoveDialogFor = null
+                                        reloadKey++
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(text = folderOption, color = OneUiText, fontSize = 14.sp)
+                                if (folderOption == target.folder) {
+                                    Text(text = "Current", color = OneUiAccent, fontSize = 12.sp)
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ActionRowButton(text: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(OneUiCard)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        Text(text = text, color = OneUiText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+fun OneUiFolderCard(
+    title: String,
+    apps: List<AppEntry>,
+    onOpenFolder: () -> Unit,
+    onQuickLaunch: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(26.dp))
+            .background(OneUiCard)
+            .border(1.dp, OneUiStroke, RoundedCornerShape(26.dp))
+            .clickable(onClick = onOpenFolder)
+            .padding(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                color = OneUiText,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "${apps.size}",
+                color = OneUiSubtext,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(start = 6.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // 3x2 Mini Icon Preview Grid inside Squircle Folder
+        val previewApps = apps.take(6)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (rowIndex in 0 until 2) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    for (colIndex in 0 until 3) {
+                        val idx = rowIndex * 3 + colIndex
+                        if (idx < previewApps.size) {
+                            val app = previewApps[idx]
+                            Image(
+                                bitmap = app.icon,
+                                contentDescription = app.label,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onQuickLaunch(app.packageName) }
+                            )
+                        } else {
+                            Spacer(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(1f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun AppIconTile(
+    app: AppEntry,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .padding(vertical = 4.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Image(
+            bitmap = app.icon,
+            contentDescription = app.label,
+            modifier = Modifier
+                .size(52.dp)
+                .clip(RoundedCornerShape(17.dp))
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = app.label,
+            color = OneUiText,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+private fun saveCustomFolderOverride(context: Context, packageName: String, folder: String) {
+    context.getSharedPreferences("folder_overrides", Context.MODE_PRIVATE)
+        .edit()
+        .putString(packageName, folder)
+        .apply()
+}
+
+private fun getCustomFolderOverrides(context: Context): Map<String, String> {
+    val prefs = context.getSharedPreferences("folder_overrides", Context.MODE_PRIVATE)
+    return prefs.all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
 }
 
 private fun openApp(context: Context, packageName: String) {
@@ -362,6 +669,7 @@ private fun openAppDetails(context: Context, packageName: String) {
 
 private fun scanAndOrganizeApps(context: Context): List<AppEntry> {
     val pm = context.packageManager
+    val overrides = getCustomFolderOverrides(context)
     val queryIntent = Intent(Intent.ACTION_MAIN, null).apply {
         addCategory(Intent.CATEGORY_LAUNCHER)
     }
@@ -381,7 +689,7 @@ private fun scanAndOrganizeApps(context: Context): List<AppEntry> {
             val appInfo = info.activityInfo.applicationInfo
             val label = info.loadLabel(pm).toString()
             val icon = toImageBitmap(info.loadIcon(pm))
-            val folder = classifyApp(pkg, label, appInfo)
+            val folder = overrides[pkg] ?: classifyApp(pkg, label, appInfo)
 
             AppEntry(
                 label = label,
@@ -397,29 +705,69 @@ private fun scanAndOrganizeApps(context: Context): List<AppEntry> {
 private fun classifyApp(pkg: String, label: String, appInfo: ApplicationInfo): String {
     val p = pkg.lowercase()
     val l = label.lowercase()
+    fun matches(vararg keys: String): Boolean = keys.any { p.contains(it) || l.contains(it) }
 
-    when {
-        listOf("bank", "finans", "pay", "papara", "garanti", "akbank", "isbank", "yapikredi", "ziraat", "enpara", "wallet", "crypto", "binance").any { p.contains(it) || l.contains(it) } ->
-            return "Finance"
-        listOf("termux", "git", "ssh", "code", "dev", "studio", "docker", "linux", "adb", "postman", "json", "calc", "authenticator", "2fa", "vpn", "cloudflare", "terminal").any { p.contains(it) || l.contains(it) } ->
-            return "Dev & Tools"
-        listOf("whatsapp", "telegram", "discord", "instagram", "twitter", "x.com", "reddit", "messenger", "signal", "slack", "mail", "gmail", "outlook", "phone", "contacts", "mms", "dialer").any { p.contains(it) || l.contains(it) } ->
-            return "Communication"
-        listOf("trendyol", "hepsiburada", "amazon", "getir", "yemeksepeti", "sahibinden", "dolap", "n11", "migros", "shop", "store").any { p.contains(it) || l.contains(it) } ->
-            return "Shopping"
-        listOf("youtube", "spotify", "netflix", "twitch", "kick", "vlc", "music", "video", "gallery", "camera", "photo").any { p.contains(it) || l.contains(it) } ->
-            return "Media"
-        listOf("maps", "uber", "bitaksi", "marti", "moovit", "navig", "waze").any { p.contains(it) || l.contains(it) } ->
-            return "Navigation"
+    // 1. AI Assistants & Models (Strict separation)
+    if (matches("openai", "chatgpt", "anthropic", "claude", "deepseek", "gemini", "bard", "grok", "perplexity", "copilot", "polybuzz", "character.ai", "poe", "midjourney")) {
+        return "AI"
     }
 
+    // 2. Finance, Banking & Crypto (Checked BEFORE productivity fallback!)
+    if (matches(
+            "bank", "finans", "pay", "papara", "garanti", "akbank", "isbank", "iscep", "yapikredi",
+            "ziraat", "enpara", "kuveyt", "iyzico", "exness", "metamask", "metatrader", "monero",
+            "mukellef", "mükellef", "wallet", "crypto", "binance", "paribu", "btcturk", "midas", "tosla", "nays"
+        )
+    ) {
+        return "Finance"
+    }
+
+    // 3. Browsers
+    if (matches("chrome", "firefox", "torproject", "tor browser", "aloha", "brave", "opera", "edge", "vivaldi", "duckduckgo", "browser", "tarayici")) {
+        return "Browsers"
+    }
+
+    // 4. Dev & Git
+    if (matches("github", "gitnex", "labnex", "gitlab", "termux", "ssh", "code", "dev", "studio", "docker", "linux", "adb", "postman", "json", "apk", "fdroid", "f-droid")) {
+        return "Dev & Git"
+    }
+
+    // 5. Government & Health
+    if (matches("edevlet", "e-devlet", "enabiz", "e-nabız", "112", "acil", "saglik", "sağlık", "health", "mhrs", "kades", "uyap")) {
+        return "Gov & Health"
+    }
+
+    // 6. Shopping & Travel
+    if (matches("temu", "letgo", "enuygun", "trendyol", "hepsiburada", "amazon", "getir", "yemeksepeti", "sahibinden", "dolap", "n11", "migros", "shop", "store", "obilet", "thy", "pegasus", "uber", "bitaksi", "marti")) {
+        return "Shopping & Travel"
+    }
+
+    // 7. Social & Communication (Including Turkish system Phone/SMS apps)
+    if (matches(
+            "whatsapp", "telegram", "discord", "instagram", "twitter", "x.com", "threads", "reddit",
+            "messenger", "signal", "slack", "linkedin", "mail", "gmail", "outlook", "proton",
+            "phone", "telefon", "contacts", "kişiler", "mms", "sms", "mesaj", "dialer", "meet", "zoom", "arayamaz"
+        )
+    ) {
+        return "Social & Comm"
+    }
+
+    // 8. Media
+    if (matches("youtube", "spotify", "netflix", "twitch", "kick", "vlc", "music", "müzik", "video", "gallery", "galeri", "camera", "kamera", "photo", "foto")) {
+        return "Media"
+    }
+
+    // 9. Games
+    if (appInfo.category == ApplicationInfo.CATEGORY_GAME || matches("game", "oyun", "snake", "smash", "minecraft", "pubg", "brawl", "clash")) {
+        return "Games"
+    }
+
+    // 10. Android Category Fallback
     return when (appInfo.category) {
-        ApplicationInfo.CATEGORY_GAME -> "Games"
-        ApplicationInfo.CATEGORY_SOCIAL -> "Communication"
+        ApplicationInfo.CATEGORY_SOCIAL -> "Social & Comm"
         ApplicationInfo.CATEGORY_AUDIO, ApplicationInfo.CATEGORY_VIDEO, ApplicationInfo.CATEGORY_IMAGE -> "Media"
-        ApplicationInfo.CATEGORY_MAPS -> "Navigation"
-        ApplicationInfo.CATEGORY_PRODUCTIVITY -> "Dev & Tools"
-        else -> "System & Other"
+        ApplicationInfo.CATEGORY_MAPS -> "Shopping & Travel"
+        else -> "System & Tools"
     }
 }
 
