@@ -1,4 +1,4 @@
-name: Build AutoLauncher APK
+name: Build toxi Launcher Release APK
 
 on:
   workflow_dispatch:
@@ -43,27 +43,42 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Build Debug APK
-        run: gradle --no-daemon --stacktrace :app:assembleDebug
+      - name: Build & Sign Release APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --stacktrace :app:assembleRelease
+          UNSIGNED_APK=$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | head -n 1)
+          test -n "$UNSIGNED_APK"
+          keytool -genkeypair -v -keystore release.keystore -alias toxikey \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass toxilauncher2026 -keypass toxilauncher2026 \
+            -dname "CN=toxi Launcher, OU=Mobile, O=Efe, L=Istanbul, C=TR"
+          "${ANDROID_SDK_ROOT}/build-tools/35.0.0/zipalign" -f -p 4 "$UNSIGNED_APK" aligned-release.apk
+          "${ANDROID_SDK_ROOT}/build-tools/35.0.0/apksigner" sign \
+            --ks release.keystore \
+            --ks-key-alias toxikey \
+            --ks-pass pass:toxilauncher2026 \
+            --key-pass pass:toxilauncher2026 \
+            --out toxi-Launcher-release.apk \
+            aligned-release.apk
 
-      - name: Upload debug APK
+      - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AutoLauncher-debug-APK
-          path: app/build/outputs/apk/debug/*.apk
+          name: toxi-Launcher-release-APK
+          path: toxi-Launcher-release.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
 
-      - name: Publish tagged APK to GitHub Releases
+      - name: Publish Release to GitHub Releases
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t apks < <(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk' | sort)
-          test "${#apks[@]}" -eq 1
-          gh release create "${GITHUB_REF_NAME}" "${apks[0]}#AutoLauncher-${GITHUB_REF_NAME}.apk" \
-            --title "AutoLauncher ${GITHUB_REF_NAME}" \
-            --notes "Minimalist automatic folder-organizing Android launcher." \
-            --prerelease
+          cp toxi-Launcher-release.apk "toxi-Launcher-${GITHUB_REF_NAME}.apk"
+          gh release create "${GITHUB_REF_NAME}" "toxi-Launcher-${GITHUB_REF_NAME}.apk" \
+            --title "toxi Launcher ${GITHUB_REF_NAME}" \
+            --notes "toxi Launcher ${GITHUB_REF_NAME} — Custom One UI squircle launcher with Turkish/English localization, custom dock slots, and animated wave backdrop."
