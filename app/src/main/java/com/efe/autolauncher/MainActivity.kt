@@ -1,7 +1,9 @@
 package com.efe.autolauncher
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -12,11 +14,14 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -59,6 +64,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -99,7 +107,6 @@ data class AppEntry(
 data class UiStrings(
     val isTurkish: Boolean,
     val appsCount: (Int) -> String,
-    val refresh: String,
     val searchHint: String,
     val clear: String,
     val holdToMoveHint: (Int) -> String,
@@ -135,7 +142,6 @@ private fun buildStrings(isTurkish: Boolean): UiStrings {
         UiStrings(
             isTurkish = true,
             appsCount = { "$it uygulama" },
-            refresh = "Yenile",
             searchHint = "Uygulama veya kategori ara...",
             clear = "Temizle",
             holdToMoveHint = { "$it uygulama  •  Taşımak için basılı tut" },
@@ -149,15 +155,14 @@ private fun buildStrings(isTurkish: Boolean): UiStrings {
             chooseDockSlotTitle = { "\"$it\" hangi alt slota yerleşsin?" },
             slotLabel = { "Slot ${it + 1}" },
             emptySlot = "Boş",
-            movedToast = { app, folder -> "$app → $folder klasörüne taşındı" },
-            dockUpdatedToast = { app, slot -> "$app → Alt favori Slot ${slot + 1} olarak ayarlandı" },
+            movedToast = { app, folder -> "$app → $folder klasörüne kaydedildi" },
+            dockUpdatedToast = { app, slot -> "$app → Alt favori Slot ${slot + 1} kaydedildi" },
             folderName = { key -> folderNamesTr[key] ?: key }
         )
     } else {
         UiStrings(
             isTurkish = false,
             appsCount = { "$it apps" },
-            refresh = "Refresh",
             searchHint = "Search apps or categories...",
             clear = "Clear",
             holdToMoveHint = { "$it apps  •  Hold icon to move" },
@@ -171,8 +176,8 @@ private fun buildStrings(isTurkish: Boolean): UiStrings {
             chooseDockSlotTitle = { "Place \"$it\" in which dock slot?" },
             slotLabel = { "Slot ${it + 1}" },
             emptySlot = "Empty",
-            movedToast = { app, folder -> "Moved $app → $folder" },
-            dockUpdatedToast = { app, slot -> "$app pinned to Dock Slot ${slot + 1}" },
+            movedToast = { app, folder -> "Saved $app → $folder" },
+            dockUpdatedToast = { app, slot -> "$app saved to Dock Slot ${slot + 1}" },
             folderName = { key -> key }
         )
     }
@@ -181,6 +186,7 @@ private fun buildStrings(isTurkish: Boolean): UiStrings {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableHighRefreshRate()
         enableEdgeToEdge()
         setContent {
             Surface(
@@ -191,20 +197,48 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        enableHighRefreshRate()
+    }
+
+    private fun enableHighRefreshRate() {
+        val currentDisplay: Display? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay
+        }
+        val bestMode = currentDisplay?.supportedModes
+            ?.maxByOrNull { it.refreshRate }
+            ?: return
+        val params = window.attributes
+        if (params.preferredDisplayModeId != bestMode.modeId) {
+            params.preferredDisplayModeId = bestMode.modeId
+            window.attributes = params
+        }
+    }
 }
 
 /**
- * Battery-friendly ~24 FPS subtle dual-wave animated backdrop.
- * Uses simple sine paths on Canvas with zero heavy blur or particle allocations.
+ * Native 120Hz/144Hz VSYNC-synced subtle dual-wave animated backdrop.
+ * Uses withFrameNanos for butter-smooth display refresh alignment with zero heavy GPU shaders.
  */
 @Composable
-fun BatteryFriendlyWaveBackground() {
+fun HighRefreshWaveBackground() {
     var phase by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(Unit) {
+        var lastNanos = 0L
         while (true) {
-            delay(42L) // ~24 FPS: ultra-smooth visually, minimal CPU/GPU wakeups
-            phase = (phase + 0.032f) % (2f * PI.toFloat())
+            withFrameNanos { frameTimeNanos ->
+                if (lastNanos != 0L) {
+                    val deltaSec = ((frameTimeNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    phase = (phase + deltaSec * 0.72f) % (2f * PI.toFloat())
+                }
+                lastNanos = frameTimeNanos
+            }
         }
     }
 
@@ -225,14 +259,13 @@ fun BatteryFriendlyWaveBackground() {
             )
         )
 
-        // First deep ocean wave layer
         wavePath1.reset()
         val base1 = h * 0.48f
         val amp1 = h * 0.045f
         wavePath1.moveTo(0f, h)
         wavePath1.lineTo(0f, base1)
         var x = 0f
-        val step = (w / 28f).coerceAtLeast(12f)
+        val step = (w / 32f).coerceAtLeast(10f)
         while (x <= w + step) {
             val rad = (x / w) * 2.2f * PI.toFloat() + phase
             val y = base1 + sin(rad) * amp1
@@ -254,7 +287,6 @@ fun BatteryFriendlyWaveBackground() {
             )
         )
 
-        // Second counter-drifting wave layer
         wavePath2.reset()
         val base2 = h * 0.68f
         val amp2 = h * 0.038f
@@ -288,6 +320,8 @@ fun BatteryFriendlyWaveBackground() {
 @Composable
 fun ToxiLauncherScreen() {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
     val systemIsTurkish = remember {
         Locale.getDefault().language.equals("tr", ignoreCase = true)
     }
@@ -296,12 +330,58 @@ fun ToxiLauncherScreen() {
 
     var query by remember { mutableStateOf("") }
     var reloadKey by remember { mutableIntStateOf(0) }
+    var clockTick by remember { mutableIntStateOf(0) }
     var openedFolderKey by remember { mutableStateOf<String?>(null) }
     var actionTargetApp by remember { mutableStateOf<AppEntry?>(null) }
     var showMoveDialogFor by remember { mutableStateOf<AppEntry?>(null) }
     var showDockSlotPickerFor by remember { mutableStateOf<AppEntry?>(null) }
     var pickAppForSlotIndex by remember { mutableStateOf<Int?>(null) }
     var bannerMessage by remember { mutableStateOf<String?>(null) }
+
+    // Live minute-synced clock ticker
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000L)
+            clockTick++
+        }
+    }
+
+    // Auto-refresh when returning to launcher (ON_RESUME)
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                clockTick++
+                reloadKey++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Auto-refresh instantly on package install / uninstall / update
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                reloadKey++
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            context.registerReceiver(receiver, filter)
+        }
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
 
     LaunchedEffect(bannerMessage) {
         if (bannerMessage != null) {
@@ -355,8 +435,7 @@ fun ToxiLauncherScreen() {
             .fillMaxSize()
             .background(OneUiBgDeep)
     ) {
-        // Subtle low-power animated wave backdrop
-        BatteryFriendlyWaveBackground()
+        HighRefreshWaveBackground()
 
         Column(
             modifier = Modifier
@@ -365,7 +444,7 @@ fun ToxiLauncherScreen() {
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
         ) {
-            // One UI Reachability Header (NO app title shown in UI)
+            // One UI Reachability Header (No Refresh button, no app title)
             Spacer(modifier = Modifier.height(20.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -374,8 +453,8 @@ fun ToxiLauncherScreen() {
             ) {
                 Column {
                     val activeLocale = if (isTurkish) Locale("tr", "TR") else Locale.ENGLISH
-                    val timeText = remember(reloadKey) { SimpleDateFormat("HH:mm", activeLocale).format(Date()) }
-                    val dateText = remember(isTurkish, reloadKey) {
+                    val timeText = remember(clockTick) { SimpleDateFormat("HH:mm", activeLocale).format(Date()) }
+                    val dateText = remember(isTurkish, clockTick) {
                         SimpleDateFormat("EEE, d MMM", activeLocale).format(Date())
                     }
                     Text(
@@ -392,42 +471,24 @@ fun ToxiLauncherScreen() {
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(OneUiCard)
-                            .border(1.dp, OneUiStroke, CircleShape)
-                            .clickable {
-                                val next = !isTurkish
-                                isTurkish = next
-                                saveLanguagePref(context, next)
-                            }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = if (isTurkish) "TR" else "EN",
-                            color = OneUiAccent,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(OneUiCard)
-                            .border(1.dp, OneUiStroke, CircleShape)
-                            .clickable { reloadKey++ }
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = strings.refresh,
-                            color = OneUiText,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(OneUiCard)
+                        .border(1.dp, OneUiStroke, CircleShape)
+                        .clickable {
+                            val next = !isTurkish
+                            isTurkish = next
+                            saveLanguagePref(context, next)
+                        }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = if (isTurkish) "TR" else "EN",
+                        color = OneUiAccent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
 
@@ -556,11 +617,14 @@ fun ToxiLauncherScreen() {
             }
         }
 
-        // Expanded One UI Full-Screen Folder Overlay
+        // Expanded One UI Full-Screen Folder Overlay (120Hz spring physics)
         val currentFolderApps = openedFolderKey?.let { key -> foldersList.firstOrNull { it.first == key }?.second }
         AnimatedVisibility(
             visible = openedFolderKey != null && currentFolderApps != null,
-            enter = fadeIn() + scaleIn(initialScale = 0.94f),
+            enter = fadeIn() + scaleIn(
+                initialScale = 0.92f,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+            ),
             exit = fadeOut() + scaleOut(targetScale = 0.94f)
         ) {
             if (openedFolderKey != null && currentFolderApps != null) {
@@ -698,7 +762,7 @@ fun ToxiLauncherScreen() {
             }
         }
 
-        // Folder Picker Dialog with Confirmation Banner
+        // Folder Picker Dialog with Synchronous Persistent Storage
         showMoveDialogFor?.let { target ->
             Box(
                 modifier = Modifier
@@ -814,7 +878,7 @@ fun ToxiLauncherScreen() {
             }
         }
 
-        // App Picker for a specific Dock Slot (triggered by long-pressing a dock slot directly)
+        // App Picker for a specific Dock Slot
         pickAppForSlotIndex?.let { slotIdx ->
             var slotFilter by remember { mutableStateOf("") }
             val filtered = remember(apps, slotFilter) {
@@ -1072,7 +1136,7 @@ private fun saveLanguagePref(context: Context, isTurkish: Boolean) {
     context.getSharedPreferences("toxi_prefs", Context.MODE_PRIVATE)
         .edit()
         .putBoolean("is_tr", isTurkish)
-        .apply()
+        .commit()
 }
 
 private fun loadLanguagePref(context: Context, defaultValue: Boolean): Boolean {
@@ -1084,7 +1148,7 @@ private fun saveDockSlotApp(context: Context, slotIndex: Int, packageName: Strin
     context.getSharedPreferences("toxi_dock", Context.MODE_PRIVATE)
         .edit()
         .putString("slot_$slotIndex", packageName)
-        .apply()
+        .commit()
 }
 
 private fun resolveDockApps(context: Context, apps: List<AppEntry>): List<AppEntry?> {
@@ -1110,6 +1174,12 @@ private fun resolveDockApps(context: Context, apps: List<AppEntry>): List<AppEnt
     if (picked.size < 4) {
         apps.filter { it !in picked }.take(4 - picked.size).forEach { picked.add(it) }
     }
+    // Persist initial dock layout synchronously so it never drifts
+    val editor = prefs.edit()
+    for (idx in 0 until 4) {
+        picked.getOrNull(idx)?.let { editor.putString("slot_$idx", it.packageName) }
+    }
+    editor.commit()
     return (0 until 4).map { idx -> picked.getOrNull(idx) }
 }
 
@@ -1117,7 +1187,7 @@ private fun saveCustomFolderOverride(context: Context, packageName: String, fold
     context.getSharedPreferences("folder_overrides", Context.MODE_PRIVATE)
         .edit()
         .putString(packageName, folderKey)
-        .apply()
+        .commit()
 }
 
 private fun getCustomFolderOverrides(context: Context): Map<String, String> {
@@ -1141,7 +1211,11 @@ private fun openAppDetails(context: Context, packageName: String) {
 
 private fun scanAndOrganizeApps(context: Context): List<AppEntry> {
     val pm = context.packageManager
+    val prefs = context.getSharedPreferences("folder_overrides", Context.MODE_PRIVATE)
     val overrides = getCustomFolderOverrides(context)
+    val editor = prefs.edit()
+    var hasNewAssignments = false
+
     val queryIntent = Intent(Intent.ACTION_MAIN, null).apply {
         addCategory(Intent.CATEGORY_LAUNCHER)
     }
@@ -1153,7 +1227,7 @@ private fun scanAndOrganizeApps(context: Context): List<AppEntry> {
         pm.queryIntentActivities(queryIntent, 0)
     }
 
-    return activities
+    val result = activities
         .mapNotNull { info ->
             val pkg = info.activityInfo.packageName
             if (pkg == context.packageName) return@mapNotNull null
@@ -1162,7 +1236,14 @@ private fun scanAndOrganizeApps(context: Context): List<AppEntry> {
             val label = info.loadLabel(pm).toString()
             val icon = toImageBitmap(info.loadIcon(pm))
             val savedKey = overrides[pkg]
-            val folderKey = if (savedKey != null && savedKey in FOLDER_KEYS) savedKey else classifyApp(pkg, label, appInfo)
+            val folderKey = if (savedKey != null && savedKey in FOLDER_KEYS) {
+                savedKey
+            } else {
+                val computed = classifyApp(pkg, label, appInfo)
+                editor.putString(pkg, computed)
+                hasNewAssignments = true
+                computed
+            }
 
             AppEntry(
                 label = label,
@@ -1173,6 +1254,12 @@ private fun scanAndOrganizeApps(context: Context): List<AppEntry> {
         }
         .distinctBy { it.packageName }
         .sortedBy { it.label.lowercase() }
+
+    if (hasNewAssignments) {
+        editor.commit()
+    }
+
+    return result
 }
 
 private fun classifyApp(pkg: String, label: String, appInfo: ApplicationInfo): String {
